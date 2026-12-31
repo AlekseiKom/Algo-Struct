@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Algorithms &amp; Structures — Интерактивный учебник-справочник</title>
   <meta name="description" content="Интерактивная справочник-шпаргалка по алгоритмам и структурам данных. Дизайн-система Deep Ambient Sapphire: строгий тёмный монолитный глассморфизм.">
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('algo-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (_) {}
+  </script>
   <!-- Favicon (SVG) — бинарное дерево в стиле Deep Ambient Sapphire -->
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <!-- KaTeX (auto-render для формул $...$ и $$...$$) -->
@@ -187,10 +195,6 @@
       height: 100vh;
       z-index: -1;
       pointer-events: none;
-    }
-
-    .ambient-matrix {
-      display: none;
     }
 
     /* ══════════════════════════════════════════════════════════
@@ -2432,8 +2436,7 @@
 
 <!-- ══════════ AMBIENT BACKGROUND & ARCHITECTURAL GRID ══════════ -->
 <div class="ambient-bg"></div>
-  <canvas id="algoBgCanvas" aria-hidden="true"></canvas>
-<div class="ambient-matrix"></div>
+<canvas id="algoBgCanvas" aria-hidden="true"></canvas>
 
 
 <!-- ══════════ CLIENT-SIDE FAST SEARCH MODAL ══════════ -->
@@ -5173,16 +5176,39 @@ function renderAllCodes() {
 }
 
 /* ══════ COPY BUTTONS ══════ */
+function copyTextFallback(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (_) {}
+  document.body.removeChild(ta);
+  return ok;
+}
+
 document.addEventListener('click', e => {
   const btn = e.target.closest('.copy-btn');
   if (!btn) return;
   const pre = document.getElementById(btn.dataset.target);
   if (!pre) return;
-  navigator.clipboard.writeText(pre.textContent).then(() => {
-    const orig = btn.textContent;
+  const text = pre.textContent;
+  const markCopied = () => {
+    const orig = btn.dataset.origText || btn.textContent;
+    btn.dataset.origText = orig;
     btn.textContent = '✓ Скопировано';
     setTimeout(() => { btn.textContent = orig; }, 2000);
-  });
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(text).then(markCopied).catch(() => {
+      if (copyTextFallback(text)) markCopied();
+    });
+  } else if (copyTextFallback(text)) {
+    markCopied();
+  }
 });
 
 /* ══════ MOBILE BURGER MENU ══════ */
@@ -5314,40 +5340,46 @@ const sleep = ms => new Promise(res => setTimeout(res, ms));
 
 async function runSelectionSortVisual() {
   if (isSorting) return;
-  isSorting = true;
+  isSorting = true; sortAborted = false; isSortPaused = false;
+  if (btnSortPause) { btnSortPause.disabled = false; btnSortPause.textContent = '⏸ Пауза'; }
+  resetSortMetrics();
   sortStatus.textContent = 'Запущена Сортировка выбором O(n²)... Ищем минимальный элемент на каждом проходе.';
 
   const sortedIdxs = [];
   const n = sortArray.length;
 
-  for (let i = 0; i < n; i++) {
-    let minIdx = i;
-    for (let j = i + 1; j < n; j++) {
-      renderSortBars({ comparing: [minIdx, j], sorted: sortedIdxs });
-      sortStatus.textContent = `Сравниваем [${sortArray[j]}] с текущим минимумом [${sortArray[minIdx]}]...`;
-      await sleep(240);
+  try {
+    for (let i = 0; i < n; i++) {
+      let minIdx = i;
+      for (let j = i + 1; j < n; j++) {
+        incCmp();
+        renderSortBars({ comparing: [minIdx, j], sorted: sortedIdxs });
+        sortStatus.textContent = `Сравниваем [${sortArray[j]}] с текущим минимумом [${sortArray[minIdx]}]...`;
+        await waitStep(240);
 
-      if (sortArray[j] < sortArray[minIdx]) {
-        minIdx = j;
-        renderSortBars({ comparing: [minIdx], sorted: sortedIdxs });
-        sortStatus.textContent = `Найден новый минимум: [${sortArray[minIdx]}]`;
-        await sleep(200);
+        if (sortArray[j] < sortArray[minIdx]) {
+          minIdx = j;
+          renderSortBars({ comparing: [minIdx], sorted: sortedIdxs });
+          sortStatus.textContent = `Найден новый минимум: [${sortArray[minIdx]}]`;
+          await waitStep(200);
+        }
       }
+
+      if (minIdx !== i) {
+        incSwap();
+        const temp = sortArray[i];
+        sortArray[i] = sortArray[minIdx];
+        sortArray[minIdx] = temp;
+      }
+      sortedIdxs.push(i);
+      renderSortBars({ sorted: sortedIdxs });
+      await waitStep(220);
     }
 
-    if (minIdx !== i) {
-      const temp = sortArray[i];
-      sortArray[i] = sortArray[minIdx];
-      sortArray[minIdx] = temp;
-    }
-    sortedIdxs.push(i);
-    renderSortBars({ sorted: sortedIdxs });
-    await sleep(220);
-  }
-
-  renderSortBars({ sorted: sortArray.map((_, i) => i) });
-  sortStatus.textContent = '🎉 Сортировка выбором завершена! Все элементы упорядочены за n*(n/2) шагов.';
-  isSorting = false;
+    renderSortBars({ sorted: sortArray.map((_, i) => i) });
+    sortStatus.textContent = `🎉 Сортировка выбором завершена! Сравнений: ${sortCmpCount}, перестановок: ${sortSwapCount}.`;
+  } catch (e) { if (e.message !== 'SORT_ABORTED') throw e; }
+  finally { isSorting = false; if (btnSortPause) btnSortPause.disabled = true; }
 }
 
 async function runQuickSortVisual() {
@@ -5606,11 +5638,23 @@ function setDijkNodeStyle(nodeKey, color, glow) {
   circle.style.filter = glow !== 'rgba(147,197,253,0.4)' ? `drop-shadow(0 0 10px ${glow})` : '';
 }
 
+let isDijkRunning = false;
+let dijkRunId = 0;
+
 function resetDijkstra() {
+  dijkRunId++;
+  isDijkRunning = false;
   Object.keys(dijkNodes).forEach(k => setDijkNodeStyle(k, 'rgba(13,26,56,0.85)', 'rgba(147,197,253,0.4)'));
   Object.values(dijkEdges).forEach(edge => {
     edge.className.baseVal = 'd-edge';
     edge.setAttribute('marker-end', 'url(#arrow)');
+  });
+
+  ['#drow-b', '#drow-a', '#drow-fin'].forEach(sel => {
+    const cEl = document.querySelector(`${sel} .c-val`);
+    const pEl = document.querySelector(`${sel} .p-val`);
+    if (cEl) cEl.style.color = '';
+    if (pEl) pEl.style.color = '';
   });
 
   document.querySelector('#drow-b .c-val').textContent = '2';
@@ -5628,81 +5672,88 @@ function resetDijkstra() {
   dijkLog.textContent = 'Нажми запуск: алгоритм шаг за шагом обновит веса и найдет путь Start → B → A → Fin за 6!';
 }
 
-let isDijkRunning = false;
-
 async function runDijkstraSimulation() {
   if (isDijkRunning) return;
-  isDijkRunning = true;
   resetDijkstra();
+  isDijkRunning = true;
+  const runId = dijkRunId;
 
-  // Шаг 1: Старт
-  setDijkNodeStyle('start', 'rgba(59,130,246,0.7)', '#60A5FA');
-  dijkLog.textContent = 'Шаг 1: Начинаем в Start. Смотрим соседей: B (вес 2), A (вес 6). Самый дешевый необработанный узел — B (2).';
-  await sleep(1400);
+  try {
+    // Шаг 1: Старт
+    setDijkNodeStyle('start', 'rgba(59,130,246,0.7)', '#60A5FA');
+    dijkLog.textContent = 'Шаг 1: Начинаем в Start. Смотрим соседей: B (вес 2), A (вес 6). Самый дешевый необработанный узел — B (2).';
+    await sleep(1400);
+    if (runId !== dijkRunId) return;
 
-  // Шаг 2: Выбираем B
-  setDijkNodeStyle('b', 'rgba(245,158,11,0.7)', '#FCD34D');
-  dijkEdges['start-b'].className.baseVal = 'd-edge active';
-  dijkEdges['start-b'].setAttribute('marker-end', 'url(#arrow-active)');
-  document.querySelector('#drow-b .s-val').innerHTML = '<span class="code-tag" style="color:var(--amber-light)">Обработка...</span>';
-  dijkLog.textContent = 'Шаг 2: Обрабатываем B. Проверяем релаксацию: путь к A через B = 2 + 3 = 5! Это дешевле старого пути (6)!';
-  await sleep(1500);
+    // Шаг 2: Выбираем B
+    setDijkNodeStyle('b', 'rgba(245,158,11,0.7)', '#FCD34D');
+    dijkEdges['start-b'].className.baseVal = 'd-edge active';
+    dijkEdges['start-b'].setAttribute('marker-end', 'url(#arrow-active)');
+    document.querySelector('#drow-b .s-val').innerHTML = '<span class="code-tag" style="color:var(--amber-light)">Обработка...</span>';
+    dijkLog.textContent = 'Шаг 2: Обрабатываем B. Проверяем релаксацию: путь к A через B = 2 + 3 = 5! Это дешевле старого пути (6)!';
+    await sleep(1500);
+    if (runId !== dijkRunId) return;
 
-  // Обновляем А через В
-  dijkEdges['b-a'].className.baseVal = 'd-edge active';
-  dijkEdges['b-a'].setAttribute('marker-end', 'url(#arrow-active)');
-  const aCostCell = document.querySelector('#drow-a .c-val');
-  const aParentCell = document.querySelector('#drow-a .p-val');
-  aCostCell.textContent = '5 (было 6)';
-  aCostCell.style.color = '#34D399';
-  aParentCell.textContent = 'B';
-  aParentCell.style.color = '#34D399';
+    // Обновляем А через В
+    dijkEdges['b-a'].className.baseVal = 'd-edge active';
+    dijkEdges['b-a'].setAttribute('marker-end', 'url(#arrow-active)');
+    const aCostCell = document.querySelector('#drow-a .c-val');
+    const aParentCell = document.querySelector('#drow-a .p-val');
+    aCostCell.textContent = '5 (было 6)';
+    aCostCell.style.color = '#34D399';
+    aParentCell.textContent = 'B';
+    aParentCell.style.color = '#34D399';
 
-  // Путь к Fin через B = 2 + 5 = 7
-  dijkEdges['b-fin'].className.baseVal = 'd-edge active';
-  dijkEdges['b-fin'].setAttribute('marker-end', 'url(#arrow-active)');
-  const finCostCell = document.querySelector('#drow-fin .c-val');
-  const finParentCell = document.querySelector('#drow-fin .p-val');
-  finCostCell.textContent = '7 (было ∞)';
-  finParentCell.textContent = 'B';
-  document.querySelector('#drow-b .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Обработан</span>';
-  setDijkNodeStyle('b', 'rgba(16,185,129,0.5)', '#34D399');
-  await sleep(1600);
+    // Путь к Fin через B = 2 + 5 = 7
+    dijkEdges['b-fin'].className.baseVal = 'd-edge active';
+    dijkEdges['b-fin'].setAttribute('marker-end', 'url(#arrow-active)');
+    const finCostCell = document.querySelector('#drow-fin .c-val');
+    const finParentCell = document.querySelector('#drow-fin .p-val');
+    finCostCell.textContent = '7 (было ∞)';
+    finParentCell.textContent = 'B';
+    document.querySelector('#drow-b .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Обработан</span>';
+    setDijkNodeStyle('b', 'rgba(16,185,129,0.5)', '#34D399');
+    await sleep(1600);
+    if (runId !== dijkRunId) return;
 
-  // Шаг 3: Выбираем узел А (стоимость 5)
-  dijkLog.textContent = 'Шаг 3: Следующий самый дешевый необработанный узел — A со стоимостью 5. Смотрим его соседа Fin: 5 + 1 = 6!';
-  setDijkNodeStyle('a', 'rgba(245,158,11,0.7)', '#FCD34D');
-  document.querySelector('#drow-a .s-val').innerHTML = '<span class="code-tag" style="color:var(--amber-light)">Обработка...</span>';
-  await sleep(1400);
+    // Шаг 3: Выбираем узел А (стоимость 5)
+    dijkLog.textContent = 'Шаг 3: Следующий самый дешевый необработанный узел — A со стоимостью 5. Смотрим его соседа Fin: 5 + 1 = 6!';
+    setDijkNodeStyle('a', 'rgba(245,158,11,0.7)', '#FCD34D');
+    document.querySelector('#drow-a .s-val').innerHTML = '<span class="code-tag" style="color:var(--amber-light)">Обработка...</span>';
+    await sleep(1400);
+    if (runId !== dijkRunId) return;
 
-  // Релаксация Fin через А (6 < 7)
-  dijkEdges['a-fin'].className.baseVal = 'd-edge active';
-  dijkEdges['a-fin'].setAttribute('marker-end', 'url(#arrow-active)');
-  finCostCell.textContent = '6 (было 7)';
-  finCostCell.style.color = '#34D399';
-  finParentCell.textContent = 'A';
-  finParentCell.style.color = '#34D399';
-  document.querySelector('#drow-a .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Обработан</span>';
-  setDijkNodeStyle('a', 'rgba(16,185,129,0.5)', '#34D399');
-  await sleep(1500);
+    // Релаксация Fin через А (6 < 7)
+    dijkEdges['a-fin'].className.baseVal = 'd-edge active';
+    dijkEdges['a-fin'].setAttribute('marker-end', 'url(#arrow-active)');
+    finCostCell.textContent = '6 (было 7)';
+    finCostCell.style.color = '#34D399';
+    finParentCell.textContent = 'A';
+    finParentCell.style.color = '#34D399';
+    document.querySelector('#drow-a .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Обработан</span>';
+    setDijkNodeStyle('a', 'rgba(16,185,129,0.5)', '#34D399');
+    await sleep(1500);
+    if (runId !== dijkRunId) return;
 
-  // Шаг 4: Финиш достигнут
-  document.querySelector('#drow-fin .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Кратчайший путь</span>';
-  setDijkNodeStyle('fin', 'rgba(16,185,129,0.85)', '#34D399');
+    // Шаг 4: Финиш достигнут
+    document.querySelector('#drow-fin .s-val').innerHTML = '<span class="code-tag" style="color:var(--green-light)">✓ Кратчайший путь</span>';
+    setDijkNodeStyle('fin', 'rgba(16,185,129,0.85)', '#34D399');
 
-  // Подсветка золотого пути
-  dijkEdges['start-b'].className.baseVal = 'd-edge path';
-  dijkEdges['start-b'].setAttribute('marker-end', 'url(#arrow-path)');
-  dijkEdges['b-a'].className.baseVal = 'd-edge path';
-  dijkEdges['b-a'].setAttribute('marker-end', 'url(#arrow-path)');
-  dijkEdges['a-fin'].className.baseVal = 'd-edge path';
-  dijkEdges['a-fin'].setAttribute('marker-end', 'url(#arrow-path)');
+    // Подсветка золотого пути
+    dijkEdges['start-b'].className.baseVal = 'd-edge path';
+    dijkEdges['start-b'].setAttribute('marker-end', 'url(#arrow-path)');
+    dijkEdges['b-a'].className.baseVal = 'd-edge path';
+    dijkEdges['b-a'].setAttribute('marker-end', 'url(#arrow-path)');
+    dijkEdges['a-fin'].className.baseVal = 'd-edge path';
+    dijkEdges['a-fin'].setAttribute('marker-end', 'url(#arrow-path)');
 
-  dijkEdges['start-a'].className.baseVal = 'd-edge';
-  dijkEdges['b-fin'].className.baseVal = 'd-edge';
+    dijkEdges['start-a'].className.baseVal = 'd-edge';
+    dijkEdges['b-fin'].className.baseVal = 'd-edge';
 
-  dijkLog.textContent = '🏁 Алгоритм завершен! Оптимальный маршрут: Start → B → A → Fin с минимальным суммарным весом 6 (2 + 3 + 1 = 6)!';
-  isDijkRunning = false;
+    dijkLog.textContent = '🏁 Алгоритм завершен! Оптимальный маршрут: Start → B → A → Fin с минимальным суммарным весом 6 (2 + 3 + 1 = 6)!';
+  } finally {
+    if (runId === dijkRunId) isDijkRunning = false;
+  }
 }
 
 document.getElementById('btnRunDijk').addEventListener('click', runDijkstraSimulation);
@@ -5756,14 +5807,15 @@ function setupThemeToggle() {
     sunIcons.forEach(icon => icon.style.display = theme === 'light' ? '' : 'none');
   }
 
-  const savedTheme = localStorage.getItem('algo-theme') || 'dark';
+  let savedTheme = document.documentElement.dataset.theme || 'dark';
+  try { savedTheme = localStorage.getItem('algo-theme') || savedTheme; } catch (_) {}
   applyTheme(savedTheme);
 
   themeBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const current = document.documentElement.dataset.theme || 'dark';
       const next = current === 'dark' ? 'light' : 'dark';
-      localStorage.setItem('algo-theme', next);
+      try { localStorage.setItem('algo-theme', next); } catch (_) {}
       applyTheme(next);
     });
   });
@@ -6078,13 +6130,21 @@ renderAllCodes();
           ctx.fillText(tk.text, tk.x, tk.y);
         }
 
-        if (!reducedMotion && !document.hidden) rafId = requestAnimationFrame(draw);
+        if (!reducedMotion && !document.hidden) {
+          rafId = requestAnimationFrame(draw);
+        } else {
+          rafId = null;
+        }
       }
 
       window.addEventListener('resize', resize, { passive: true });
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && !reducedMotion && !rafId) rafId = requestAnimationFrame(draw);
-        else if (document.hidden && rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        if (!document.hidden && !reducedMotion && !rafId) {
+          rafId = requestAnimationFrame(draw);
+        } else if (document.hidden && rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
       });
       resize(); draw();
     })();
